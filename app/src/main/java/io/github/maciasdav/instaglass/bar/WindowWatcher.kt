@@ -8,6 +8,8 @@ import android.view.ViewTreeObserver
 import io.github.maciasdav.instaglass.core.Debug
 import io.github.maciasdav.instaglass.core.Ig
 import io.github.maciasdav.instaglass.core.safe
+import io.github.maciasdav.instaglass.dm.DmGlass
+import io.github.maciasdav.instaglass.feed.FeedHeaderGlass
 import io.github.maciasdav.instaglass.settings.GlassParams
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -93,6 +95,10 @@ internal object WindowWatcher {
                 if (GlassParams.RAIL_GLASS && decor.resources.configuration.screenWidthDp >= WIDE_WINDOW_DP) {
                     (Ig.find(decor, "ls_nav_bar") as? ViewGroup)?.let(RailGlass::attach)
                 }
+                // iOS Gram: DM floating header pills / composer / bubbles & Home Feed scroll-edge blur.
+                safe("dm glass scan") { DmGlass.scan(decor) }
+                safe("feed header scan") { FeedHeaderGlass.scan(decor) }
+
                 val known = bar?.get()?.takeIf { it.isAttachedToWindow }
                 if (known != null && TabBar.isInstalled(known)) return false
                 val found = known ?: (Ig.find(decor, "tab_bar") as? ViewGroup)?.also { bar = WeakReference(it) }

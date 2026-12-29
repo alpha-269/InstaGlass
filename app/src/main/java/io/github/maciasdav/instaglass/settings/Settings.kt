@@ -78,6 +78,16 @@ internal object Settings {
             "Splits colors slightly at the edge of the lens.", field = P::CHROMATIC_ABERRATION),
         Bool("rail_glass", "Glass side rail", Section.FEATURES,
             "Tablets and wide windows.", needsRestart = true, field = P::RAIL_GLASS),
+        Bool("dm_header_glass", "DM floating header pills", Section.FEATURES,
+            "iOS 26 glass pills for back, contact, and actions in Direct.", needsRestart = true, field = P::DM_HEADER_GLASS),
+        Bool("dm_progressive_blur", "DM top progressive blur", Section.FEATURES,
+            "Fading blur edge behind the DM header pills.", field = P::DM_PROGRESSIVE_BLUR),
+        Bool("dm_composer_glass", "DM glass composer", Section.FEATURES,
+            "Floating Liquid Glass capsule behind the DM message box.", needsRestart = true, field = P::DM_COMPOSER_GLASS),
+        Bool("dm_bubbles", "DM bubble corner polish", Section.FEATURES,
+            "20dp rounded corners on DM text bubbles (preserves chat theme colors).", field = P::DM_BUBBLES),
+        Bool("feed_header_glass", "Feed scroll-edge blur", Section.FEATURES,
+            "Progressive blur fade behind the Home Feed header as you scroll.", needsRestart = true, field = P::FEED_HEADER_GLASS),
 
         // ---- Capsule ----
         Number("capsule_height", "Height", Section.CAPSULE, needsRestart = true,

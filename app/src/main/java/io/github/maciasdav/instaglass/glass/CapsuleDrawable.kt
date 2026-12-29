@@ -47,6 +47,10 @@ internal class CapsuleDrawable(
     private val transform: BarTransform?,
     /** Places the capsule in bar coordinates; false if it doesn't fit. */
     private val shape: (RectF) -> Boolean,
+    /** True when sources share [bar]'s parent (TabBar); false uses window offsets (DM pills). */
+    private val sameParent: Boolean = true,
+    /** Scales the theme veil opacity (e.g. lighter glass on DM pills). */
+    private val tintMultiplier: Float = 1f,
 ) : Drawable() {
 
     private val density = bar.resources.displayMetrics.density
@@ -62,6 +66,8 @@ internal class CapsuleDrawable(
 
     private val capsule = RectF()
     private val localPath = Path()
+    private val barLoc = IntArray(2)
+    private val srcLoc = IntArray(2)
 
     private var effectW = -1
     private var effectH = -1
@@ -76,6 +82,8 @@ internal class CapsuleDrawable(
     private val recordedSources = ArrayList<View>()
     private var recordedColor = 0
     private var recordedVersion = -1
+    private var recordedBarX = Int.MIN_VALUE
+    private var recordedBarY = Int.MIN_VALUE
 
     /** The capsule in bar coordinates; false if it doesn't fit. */
     fun capsuleRect(out: RectF): Boolean = shape(out) && out.width() > 0f && out.height() > 0f
@@ -102,11 +110,12 @@ internal class CapsuleDrawable(
         if (transform != null) transform.matrix(barMatrix) else barMatrix.set(bar.matrix)
         val color = themeColor()
         val version = Settings.version
-        // With View.draw (no nodes) the recording is a copy: it must always be redone.
-        // Android also drops recordings when it frees the window's resources
-        // (when you switch to another app): redo it then too.
-        if (ViewNodes.available && backdrop.hasDisplayList() && capsule == recordedRect && barMatrix == recordedMatrix && color == recordedColor &&
-            version == recordedVersion && views == recordedSources
+        if (!sameParent) bar.getLocationInWindow(barLoc)
+        // With View.draw (no nodes) or cross-parent movement, redo the recording.
+        // Android also drops recordings when it frees the window's resources.
+        val posStable = sameParent || (barLoc[0] == recordedBarX && barLoc[1] == recordedBarY)
+        if (ViewNodes.available && posStable && backdrop.hasDisplayList() && capsule == recordedRect && barMatrix == recordedMatrix &&
+            color == recordedColor && version == recordedVersion && views == recordedSources
         ) {
             return
         }
@@ -126,17 +135,36 @@ internal class CapsuleDrawable(
             // what is really behind it.
             barMatrix.invert(barInverse)
             rec.concat(barInverse)
-            rec.translate(-bar.left.toFloat(), -bar.top.toFloat())
+            if (sameParent) {
+                rec.translate(-bar.left.toFloat(), -bar.top.toFloat())
+            }
             for (view in views) {
                 val node = ViewNodes.of(view)
-                if (node != null) {
-                    // The node carries its own position and transformation.
-                    rec.drawRenderNode(node)
+                if (sameParent) {
+                    if (node != null && node.hasDisplayList()) {
+                        // The node carries its own position and transformation.
+                        rec.drawRenderNode(node)
+                    } else {
+                        rec.save()
+                        rec.translate(view.left + view.translationX, view.top + view.translationY)
+                        view.draw(rec)
+                        rec.restore()
+                    }
                 } else {
-                    rec.save()
-                    rec.translate(view.left + view.translationX, view.top + view.translationY)
-                    view.draw(rec)
-                    rec.restore()
+                    view.getLocationInWindow(srcLoc)
+                    val dx = (srcLoc[0] - barLoc[0]).toFloat()
+                    val dy = (srcLoc[1] - barLoc[1]).toFloat()
+                    if (node != null && node.hasDisplayList()) {
+                        rec.save()
+                        rec.translate(dx - (view.left + view.translationX), dy - (view.top + view.translationY))
+                        rec.drawRenderNode(node)
+                        rec.restore()
+                    } else {
+                        rec.save()
+                        rec.translate(dx, dy)
+                        view.draw(rec)
+                        rec.restore()
+                    }
                 }
             }
         } finally {
@@ -146,6 +174,10 @@ internal class CapsuleDrawable(
         recordedMatrix.set(barMatrix)
         recordedColor = color
         recordedVersion = version
+        if (!sameParent) {
+            recordedBarX = barLoc[0]
+            recordedBarY = barLoc[1]
+        }
         recordedSources.clear()
         recordedSources.addAll(views)
         if (w != effectW || h != effectH || effectVersion != version) {
@@ -212,7 +244,7 @@ internal class CapsuleDrawable(
             }
             val dark = Theme.isDark(color)
             tintPaint.color = if (dark) 0xFF121212.toInt() else 0xFFFAFAFA.toInt()
-            val tintAlpha = if (dark) GlassParams.CAPSULE_TINT_ALPHA else GlassParams.CAPSULE_TINT_ALPHA_LIGHT
+            val tintAlpha = (if (dark) GlassParams.CAPSULE_TINT_ALPHA else GlassParams.CAPSULE_TINT_ALPHA_LIGHT) * tintMultiplier
             tintPaint.alpha = (tintAlpha * 255).roundToInt().coerceIn(0, 255)
             canvas.drawRect(0f, 0f, w, h, tintPaint)
             drawGlow(canvas)

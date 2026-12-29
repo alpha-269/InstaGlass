@@ -162,6 +162,23 @@ internal object GlassParams {
     @JvmField var TINT_ALPHA = 0.16f
     @JvmField var TINT_ALPHA_LIGHT = 0.10f
 
+    // --- iOS Gram (DM & Feed Liquid Glass) -------------------------------------------
+
+    /** Floating Liquid Glass pills on the DM thread header (<, contact pill, actions). */
+    @JvmField var DM_HEADER_GLASS = true
+
+    /** Seamless progressive blur fade behind the floating DM header pills. */
+    @JvmField var DM_PROGRESSIVE_BLUR = true
+
+    /** Floating Liquid Glass capsule behind the DM message composer. */
+    @JvmField var DM_COMPOSER_GLASS = true
+
+    /** Round DM text message bubbles to iOS 26 corner radius (keeps IG chat theme colors). */
+    @JvmField var DM_BUBBLES = true
+
+    /** Scroll-driven progressive blur fade behind the Home Feed top action bar. */
+    @JvmField var FEED_HEADER_GLASS = true
+
     // --- Side rail (tablets / wide windows) -------------------------------------------------
 
     @JvmField var RAIL_GLASS = true

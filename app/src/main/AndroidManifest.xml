@@ -7,7 +7,7 @@
     </queries>
 
     <application
-        android:label="InstaGlass"
+        android:label="iOS Gram"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
@@ -26,7 +26,7 @@
             android:value="true" />
         <meta-data
             android:name="xposeddescription"
-            android:value="iOS 26-style liquid glass tab bar for Instagram" />
+            android:value="iOS Gram — iOS 26 liquid glass tab bar, DMs, and feed chrome for Instagram (InstaGlass fork)" />
         <!-- 93: "new XSharedPreferences" (the app writes, the module reads). -->
         <meta-data
             android:name="xposedminversion"

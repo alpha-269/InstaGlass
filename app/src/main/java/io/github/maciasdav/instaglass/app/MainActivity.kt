@@ -224,8 +224,8 @@ private fun HomeScreen(store: SettingsStore, onOpen: (Screen) -> Unit, onResetAl
     val context = LocalContext.current
     var confirmReset by remember { mutableStateOf(false) }
     AppScaffold(
-        title = "InstaGlass",
-        subtitle = "Liquid glass for Instagram",
+        title = "iOS Gram",
+        subtitle = "iOS 26 liquid glass for Instagram (InstaGlass fork)",
         brand = painterResource(R.drawable.instaglass_logo),
         fab = { RestartFab() },
     ) {

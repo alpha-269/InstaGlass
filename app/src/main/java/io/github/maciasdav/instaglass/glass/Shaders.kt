@@ -80,7 +80,7 @@ float circleMap(float x) {
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
     float2 centeredCoord = (coord + offset) - halfSize;
-    float radius = radiusAt(coord, cornerRadii);
+    float radius = radiusAt(centeredCoord, cornerRadii);
 
     float sd = sdRoundedRect(centeredCoord, halfSize, radius);
     // The lens band can't go past half the shape: if the top and bottom bands
@@ -88,14 +88,15 @@ half4 main(float2 coord) {
     // along the capsule (issue #1).
     float lensHeight = min(refractionHeight, min(halfSize.x, halfSize.y));
     // Away from the edge: flat glass, no distortion.
-    if (-sd >= lensHeight) {
+    if (-sd >= lensHeight || lensHeight <= 0.001) {
         return content.eval(coord);
     }
     sd = min(sd, 0.0);
 
-    float d = circleMap(1.0 - -sd / lensHeight) * refractionAmount;
+    float d = circleMap(clamp(1.0 - -sd / lensHeight, 0.0, 1.0)) * refractionAmount;
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * normalize(centeredCoord));
+    float2 radial = centeredCoord / max(length(centeredCoord), 0.001);
+    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * radial + float2(0.0001));
 
     float2 refractedCoord = coord + d * grad;
     return content.eval(refractedCoord);
@@ -129,24 +130,25 @@ float circleMap(float x) {
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
     float2 centeredCoord = (coord + offset) - halfSize;
-    float radius = radiusAt(coord, cornerRadii);
+    float radius = radiusAt(centeredCoord, cornerRadii);
 
     float sd = sdRoundedRect(centeredCoord, halfSize, radius);
     // The lens band can't go past half the shape: if the top and bottom bands
     // meet, the shift flips direction at the center line and a line shows
     // along the capsule (issue #1).
     float lensHeight = min(refractionHeight, min(halfSize.x, halfSize.y));
-    if (-sd >= lensHeight) {
+    if (-sd >= lensHeight || lensHeight <= 0.001) {
         return content.eval(coord);
     }
     sd = min(sd, 0.0);
 
-    float d = circleMap(1.0 - -sd / lensHeight) * refractionAmount;
+    float d = circleMap(clamp(1.0 - -sd / lensHeight, 0.0, 1.0)) * refractionAmount;
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * normalize(centeredCoord));
+    float2 radial = centeredCoord / max(length(centeredCoord), 0.001);
+    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * radial + float2(0.0001));
 
     float2 refractedCoord = coord + d * grad;
-    float dispersionIntensity = chromaticAberration * ((centeredCoord.x * centeredCoord.y) / (halfSize.x * halfSize.y));
+    float dispersionIntensity = chromaticAberration * ((centeredCoord.x * centeredCoord.y) / max(halfSize.x * halfSize.y, 1.0));
     float2 dispersedCoord = d * grad * dispersionIntensity;
 
     // Seven shifted samples; each one feeds the channels of its color.
@@ -207,7 +209,7 @@ $ROUNDED_RECT_SDF
 half4 main(float2 coord) {
     float2 halfSize = size * 0.5;
     float2 centeredCoord = coord - halfSize;
-    float radius = radiusAt(coord, cornerRadii);
+    float radius = radiusAt(centeredCoord, cornerRadii);
 
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
     float2 grad = gradSdRoundedRect(centeredCoord, halfSize, gradRadius);
@@ -215,5 +217,32 @@ half4 main(float2 coord) {
     float d = dot(grad, normal);
     float intensity = pow(abs(d), falloff);
     return color * intensity;
+}"""
+
+    /**
+     * Vertical progressive-blur alpha mask with quadratic smoothstep dissolve
+     * reaching strictly 0.0 before the view boundary (zero hard cutoff line).
+     */
+    const val PROGRESSIVE_MASK = """
+uniform shader content;
+uniform float2 size;
+layout(color) uniform half4 tint;
+uniform float tintIntensity;
+uniform float flipY;
+uniform float strength;
+
+half4 main(float2 coord) {
+    float yNorm = flipY > 0.5 ? (coord.y / max(size.y, 1.0)) : (1.0 - coord.y / max(size.y, 1.0));
+    float t = clamp((yNorm - 0.06) / 0.86, 0.0, 1.0);
+    float s = t * t * (3.0 - 2.0 * t);
+    float mask = s * s * strength;
+    if (mask <= 0.002) {
+        return half4(0.0);
+    }
+    half4 c = content.eval(coord);
+    float cA = max(float(c.a), 0.001);
+    half3 unpremul = clamp(c.rgb / half(cA), half3(0.0), half3(1.0));
+    half3 rgb = mix(unpremul, tint.rgb, tintIntensity * s);
+    return half4(rgb * mask, mask);
 }"""
 }
