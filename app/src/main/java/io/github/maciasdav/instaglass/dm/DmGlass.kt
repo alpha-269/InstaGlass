@@ -6,6 +6,8 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.text.Layout
 import android.text.Spanned
 import android.text.TextUtils
@@ -62,7 +64,7 @@ internal class DmGlass private constructor(
     private var messageListRef: WeakReference<View>? = null
     private var composerAttachedRef: WeakReference<View>? = null
     private var composerDrawable: CapsuleDrawable? = null
-    private var bubbleHookedListRef: WeakReference<ViewGroup>? = null
+    private var lastBubbleSig = 0
     private var touchGuardBlocked = false
 
     private val overlay = FrameLayout(header.context).apply {
@@ -194,7 +196,14 @@ internal class DmGlass private constructor(
         if (installed.remove(header) !== this) return
         observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(preDraw)
         header.removeOnAttachStateChangeListener(attachListener)
-        (overlay.parent as? ViewGroup)?.removeView(overlay)
+        // Must NOT removeView() synchronously inside ViewGroup.dispatchDetachedFromWindow():
+        // shifting sibling indices corrupts Compose AndroidViewHolder detach order.
+        val toRemove = overlay
+        Handler(Looper.getMainLooper()).post {
+            safe("removing dm glass overlay") {
+                (toRemove.parent as? ViewGroup)?.removeView(toRemove)
+            }
+        }
         GlassLog.i("DM glass removed")
     }
 
@@ -402,19 +411,16 @@ internal class DmGlass private constructor(
     }
 
     private fun attachBubblePolisher(list: ViewGroup) {
-        if (bubbleHookedListRef?.get() === list) return
-        bubbleHookedListRef = WeakReference(list)
+        val count = list.childCount
+        if (count <= 0) return
+        val sig = count * 31 + System.identityHashCode(list.getChildAt(0)) * 17 +
+            System.identityHashCode(list.getChildAt(count - 1))
+        if (sig == lastBubbleSig) return
+        lastBubbleSig = sig
         val radius = dp(20f)
-        for (i in 0 until list.childCount) {
+        for (i in 0 until count) {
             polishBubbleRow(list.getChildAt(i), radius)
         }
-        list.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
-            override fun onChildViewAdded(parent: View?, child: View?) {
-                if (!GlassParams.DM_BUBBLES || child == null) return
-                child.post { safe("dm bubble") { polishBubbleRow(child, dp(20f)) } }
-            }
-            override fun onChildViewRemoved(parent: View?, child: View?) = Unit
-        })
     }
 
     private fun polishBubbleRow(row: View?, radiusPx: Float) {
@@ -526,11 +532,18 @@ internal class DmGlass private constructor(
             DmGlass(header, host).install()
         }
 
+        private fun isComposeNode(view: View): Boolean {
+            val n = view.javaClass.name
+            return n.contains("ComposeView") || n.contains("AndroidViewHolder") || n.contains("AndroidComposeView")
+        }
+
         private fun findSharedOverlayFrame(start: View): FrameLayout? {
             var best: FrameLayout? = null
             var cur = start.parent
             while (cur is ViewGroup) {
-                if (cur is FrameLayout && cur.width >= start.resources.displayMetrics.widthPixels * 0.9f) {
+                if (cur is FrameLayout && !isComposeNode(cur) &&
+                    cur.width >= start.resources.displayMetrics.widthPixels * 0.9f
+                ) {
                     best = cur
                     if (Ig.find(cur, "message_list") != null || Ig.find(cur, "row_thread_composer_container") != null) {
                         return cur

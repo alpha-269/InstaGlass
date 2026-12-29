@@ -2,6 +2,8 @@ package io.github.maciasdav.instaglass.feed
 
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -114,7 +116,14 @@ internal class FeedHeaderGlass private constructor(
         if (installed.remove(header) !== this) return
         ScrollBus.remove(scrollListener)
         header.removeOnAttachStateChangeListener(attachListener)
-        (blurBand.parent as? ViewGroup)?.removeView(blurBand)
+        // Defer removal out of ViewGroup.dispatchDetachedFromWindow() to avoid
+        // crashing sibling Compose AndroidViewHolder detach loops.
+        val toRemove = blurBand
+        Handler(Looper.getMainLooper()).post {
+            safe("removing feed blur band") {
+                (toRemove.parent as? ViewGroup)?.removeView(toRemove)
+            }
+        }
     }
 
     companion object {
@@ -128,7 +137,9 @@ internal class FeedHeaderGlass private constructor(
             if (installed.containsKey(header) || !header.isShown || header.width <= 0 || header.height <= 0) return
             var cur = header.parent
             while (cur is ViewGroup) {
-                if (cur is FrameLayout && cur.height >= header.resources.displayMetrics.heightPixels * 0.6f) {
+                val n = cur.javaClass.name
+                val isCompose = n.contains("ComposeView") || n.contains("AndroidViewHolder") || n.contains("AndroidComposeView")
+                if (cur is FrameLayout && !isCompose && cur.height >= header.resources.displayMetrics.heightPixels * 0.6f) {
                     FeedHeaderGlass(header, cur).install()
                     return
                 }
