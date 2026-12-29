@@ -7,19 +7,20 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
+import android.graphics.Paint
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
-import android.graphics.Paint
 import android.view.View
 import io.github.maciasdav.instaglass.core.GlassLog
 import kotlin.math.ceil
 
 /**
  * Seamless scroll-edge progressive blur band backed by live View RenderNodes
- * and Shaders.PROGRESSIVE_MASK (reaches strictly 0.0 alpha before the edge so
- * there is never a hard rectangular cutoff seam).
+ * and Shaders.PROGRESSIVE_MASK, layered over a smooth legibility scrim so
+ * headers stay crisp even over SurfaceView videos (which RenderNodes cannot
+ * capture directly).
  */
 @SuppressLint("ViewConstructor")
 internal class ProgressiveBlurView(
@@ -27,14 +28,14 @@ internal class ProgressiveBlurView(
     private val sources: () -> List<View>,
     private val themeColor: () -> Int,
     private val bottomEdge: Boolean = false,
-    private val blurDp: Float = 12f,
-    private val tintIntensity: Float = 0.36f,
+    private val blurDp: Float = 14f,
+    private val tintIntensity: Float = 0.52f,
 ) : View(context) {
 
     private val density = context.resources.displayMetrics.density
     private val node = RenderNode("instaglass-progressive")
     private val maskShader = RuntimeShader(Shaders.PROGRESSIVE_MASK)
-    private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val scrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val myLoc = IntArray(2)
     private val srcLoc = IntArray(2)
 
@@ -43,10 +44,10 @@ internal class ProgressiveBlurView(
     private var effectH = -1
     private var effectStrength = -1f
     private var effectColor = 0
-    private var fallbackH = -1
-    private var fallbackDark = false
+    private var scrimH = -1
+    private var scrimDark = false
 
-    /** 0..1 visibility factor (used for scroll-driven feed headers). */
+    /** 0..1 visibility factor (used for scroll-driven feed/inbox headers). */
     var strength: Float = 1f
         set(value) {
             val clamped = value.coerceIn(0f, 1f)
@@ -70,19 +71,22 @@ internal class ProgressiveBlurView(
 
         val color = themeColor()
         val dark = Theme.isDark(color)
+
+        // Always draw a soft legibility gradient first so bright SurfaceView videos
+        // behind the header never wash out white/black logos & icons.
+        drawScrim(canvas, w, h, dark, s)
+
         if (!failed && canvas.isHardwareAccelerated) {
             val views = sources()
             if (views.isNotEmpty()) {
                 try {
                     drawLive(canvas, views, w, h, color, dark, s)
-                    return
                 } catch (t: Throwable) {
                     failed = true
-                    GlassLog.w("progressive blur failed; falling back to gradient", t)
+                    GlassLog.w("progressive blur failed; keeping scrim", t)
                 }
             }
         }
-        drawFallback(canvas, w, h, dark, s)
     }
 
     private fun drawLive(
@@ -137,7 +141,7 @@ internal class ProgressiveBlurView(
                 RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(sat)),
                 blur,
             )
-            val tint = if (dark) Color.rgb(18, 18, 18) else Color.rgb(250, 250, 250)
+            val tint = if (dark) Color.rgb(16, 16, 18) else Color.rgb(250, 250, 252)
             maskShader.setFloatUniform("size", rw.toFloat(), rh.toFloat())
             maskShader.setColorUniform("tint", tint)
             maskShader.setFloatUniform("tintIntensity", tintIntensity * s)
@@ -157,21 +161,23 @@ internal class ProgressiveBlurView(
         canvas.restore()
     }
 
-    private fun drawFallback(canvas: Canvas, w: Int, h: Int, dark: Boolean, s: Float) {
-        if (h != fallbackH || dark != fallbackDark) {
-            fallbackH = h
-            fallbackDark = dark
-            val c = if (dark) 18 else 250
+    private fun drawScrim(canvas: Canvas, w: Int, h: Int, dark: Boolean, s: Float) {
+        if (h != scrimH || dark != scrimDark) {
+            scrimH = h
+            scrimDark = dark
+            val c = if (dark) 12 else 250
+            val maxA = (tintIntensity * 235f).toInt().coerceIn(85, 205)
+            val midA = (maxA * 0.42f).toInt()
             val colors = if (bottomEdge) {
-                intArrayOf(Color.argb(0, c, c, c), Color.argb(48, c, c, c), Color.argb(165, c, c, c))
+                intArrayOf(Color.argb(0, c, c, c), Color.argb(midA, c, c, c), Color.argb(maxA, c, c, c))
             } else {
-                intArrayOf(Color.argb(175, c, c, c), Color.argb(56, c, c, c), Color.argb(0, c, c, c))
+                intArrayOf(Color.argb(maxA, c, c, c), Color.argb(midA, c, c, c), Color.argb(0, c, c, c))
             }
-            val pos = if (bottomEdge) floatArrayOf(0f, 0.55f, 1f) else floatArrayOf(0f, 0.58f, 1f)
-            fallbackPaint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), colors, pos, Shader.TileMode.CLAMP)
+            val pos = if (bottomEdge) floatArrayOf(0f, 0.56f, 1f) else floatArrayOf(0f, 0.58f, 1f)
+            scrimPaint.shader = LinearGradient(0f, 0f, 0f, h.toFloat(), colors, pos, Shader.TileMode.CLAMP)
         }
-        fallbackPaint.alpha = (s * 255).toInt().coerceIn(0, 255)
-        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), fallbackPaint)
+        scrimPaint.alpha = (s * 255).toInt().coerceIn(0, 255)
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), scrimPaint)
     }
 
     override fun onDetachedFromWindow() {
